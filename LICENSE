@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-Note: This installer script is MIT licensed. The software it installs has
-separate licenses:
-- MergingRavennaALSA kernel module: GNU GPL v2 (Merging Technologies)
-- aes67-linux-daemon + WebUI: GNU GPL v2 (bondagit)
+Note: This installer script is MIT licensed.
+The software it installs has separate licenses:
+- MergingRavennaALSA kernel module — GNU GPL v2 (Merging Technologies)
+- aes67-linux-daemon + WebUI — GNU GPL v2 (bondagit)

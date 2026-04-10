@@ -1,12 +1,12 @@
 #!/bin/bash
 # ══════════════════════════════════════════════════════════════════════════════
-#  install-aes67.sh — Merging RAVENNA/AES67 Driver
-#  Suportado em:
-#    • Debian 13  (Trixie)    — kernel 6.12.x
-#    • Ubuntu 24.04 LTS       — kernel 6.8.x
-#    • Ubuntu 26.04 LTS       — kernel 7.0.x
+#  install-aes67.sh — Merging RAVENNA/AES67 Driver Installer
+#  Supported on:
+#    • Debian 13  (Trixie)         — kernel 6.12.x
+#    • Ubuntu 24.04 LTS (Noble)    — kernel 6.8.x
+#    • Ubuntu 26.04 LTS (Resolute) — kernel 7.0.x
 #
-#  Uso: sudo bash install-aes67.sh [--iface enp0s25] [--rate 48000]
+#  Usage: sudo bash install-aes67.sh [--iface enp0s25] [--rate 48000]
 # ══════════════════════════════════════════════════════════════════════════════
 set -euo pipefail
 export PATH="/sbin:/usr/sbin:/usr/local/sbin:$PATH"
@@ -19,9 +19,9 @@ warn()    { echo -e "${AMBER}[!]${NC} $*"; }
 error()   { echo -e "${RED}[✗]${NC} $*"; exit 1; }
 section() { echo -e "\n${BOLD}━━ $* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"; }
 
-[[ $EUID -ne 0 ]] && error "Requer root: sudo bash $0 $*"
+[[ $EUID -ne 0 ]] && error "Root required: sudo bash $0 $*"
 
-# ── Parâmetros ───────────────────────────────────────────────────────────────
+# ── Arguments ────────────────────────────────────────────────────────────────
 IFACE=""; SAMPLE_RATE=48000
 while [[ $# -gt 0 ]]; do
     case "$1" in --iface) IFACE="$2"; shift 2 ;;
@@ -37,17 +37,13 @@ LKM_SRC="$INSTALL_DIR/ravenna-alsa-lkm"
 DAEMON_SRC="$INSTALL_DIR/aes67-linux-daemon"
 DAEMON_CFG="/etc/aes67/daemon.conf"
 DAEMON_STATUS="/var/lib/aes67/status.json"
-HTTPLIB_VER="v0.11.4"  # NÃO mudar — versões >= 0.12 removeram encode_url
+HTTPLIB_VER="v0.11.4"  # DO NOT change — versions >= 0.12 removed encode_url
 
-# ── Detetar distro ───────────────────────────────────────────────────────────
+# ── Detect distro ─────────────────────────────────────────────────────────────
 DISTRO="unknown"; DISTRO_VER="0"
-if [[ -f /etc/os-release ]]; then
-    source /etc/os-release
-    DISTRO="${ID:-unknown}"
-    DISTRO_VER="${VERSION_ID:-0}"
-fi
+[[ -f /etc/os-release ]] && source /etc/os-release && \
+    DISTRO="${ID:-unknown}" && DISTRO_VER="${VERSION_ID:-0}"
 
-# Normalizar: ubuntu 24.04 / 26.04 / debian 13
 IS_UBUNTU=false; IS_DEBIAN=false
 IS_UBUNTU_24=false; IS_UBUNTU_26=false
 [[ "$DISTRO" == "ubuntu" ]] && IS_UBUNTU=true
@@ -58,7 +54,7 @@ IS_UBUNTU_24=false; IS_UBUNTU_26=false
 echo -e "${BOLD}"
 cat << 'EOF'
   ╔════════════════════════════════════════════════════════════╗
-  ║  Merging RAVENNA/AES67 — Instalador Universal            ║
+  ║  Merging RAVENNA/AES67 — Universal Installer             ║
   ║  Debian 13  •  Ubuntu 24.04 LTS  •  Ubuntu 26.04 LTS    ║
   ╚════════════════════════════════════════════════════════════╝
 EOF
@@ -69,21 +65,16 @@ info "Interface:  $IFACE"
 info "Rate:       $SAMPLE_RATE Hz"
 echo ""
 
-# Validação da distro
 if ! $IS_UBUNTU && ! $IS_DEBIAN; then
-    warn "Distro '$DISTRO' não testada — continua por tua conta e risco"
-fi
-if $IS_UBUNTU && [[ "$DISTRO_VER" != "24.04" && "$DISTRO_VER" != "26.04" ]]; then
-    warn "Ubuntu $DISTRO_VER não testado — apenas 24.04 e 26.04 são suportados"
+    warn "Distro '$DISTRO' is untested — proceed at your own risk"
 fi
 
-# ── 1. Dependências ───────────────────────────────────────────────────────────
-section "Dependências"
+# ── 1. Dependencies ───────────────────────────────────────────────────────────
+section "Dependencies"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 
-# Pacotes base (comuns a todas as distros)
 PKGS=(
     build-essential
     "linux-headers-$KERNEL"
@@ -97,119 +88,102 @@ PKGS=(
     linuxptp ethtool alsa-utils kmod
 )
 
-# Ubuntu 26.04: libasound2-dev pode chamar-se libasound-dev
-if $IS_UBUNTU_26; then
-    PKGS+=( "linux-tools-$KERNEL" )
-fi
-
-# Instalar — ignorar erros em pacotes individuais, tentar alternativas
 for pkg in "${PKGS[@]}"; do
     apt-get install -y -qq "$pkg" 2>/dev/null || \
     apt-get install -y -qq "${pkg/libasound2-dev/libasound-dev}" 2>/dev/null || \
-        warn "Pacote não encontrado: $pkg (pode não ser necessário)"
+        warn "Package not found: $pkg (may not be required)"
 done
-ok "Dependências instaladas"
+ok "System packages installed"
 
-# cpp-httplib v0.11.4 — OBRIGATÓRIO esta versão específica
-# O pacote do apt (0.18.x no Debian 13, 0.14+ no Ubuntu) não tem encode_url
-info "A instalar cpp-httplib $HTTPLIB_VER (versão específica necessária)..."
+# cpp-httplib v0.11.4 — REQUIRED: this specific version
+# The distro package (0.18.x on Debian 13, newer on Ubuntu) removed encode_url
+info "Installing cpp-httplib $HTTPLIB_VER (specific version required)..."
 curl -sL "https://raw.githubusercontent.com/yhirose/cpp-httplib/$HTTPLIB_VER/httplib.h" \
      -o /usr/local/include/httplib.h
 grep -q "encode_url" /usr/local/include/httplib.h || \
-    error "httplib.h descarregado mas encode_url não encontrado"
+    error "httplib.h downloaded but encode_url not found"
 ok "cpp-httplib $HTTPLIB_VER → /usr/local/include/httplib.h"
 
 mkdir -p "$INSTALL_DIR" /etc/aes67 /var/lib/aes67 /usr/local/share/aes67/scripts
 
 # ── 2. Kernel Module ──────────────────────────────────────────────────────────
-section "Kernel Module MergingRavennaALSA"
+section "Kernel Module — MergingRavennaALSA"
 
 KO_DEST="/lib/modules/$KERNEL/kernel/sound/drivers"
 KO_FILE="$LKM_SRC/driver/MergingRavennaALSA.ko"
 KERNEL_BUILD="/lib/modules/$KERNEL/build"
 
-# Verificar headers
 if [[ ! -d "$KERNEL_BUILD" ]]; then
-    info "Headers não encontrados — a tentar instalar..."
-    # Ubuntu tem metapacotes diferentes
-    if $IS_UBUNTU; then
-        apt-get install -y -qq "linux-headers-$(uname -r)" 2>/dev/null || \
-        apt-get install -y -qq "linux-headers-generic" 2>/dev/null || true
-    fi
-    [[ -d "$KERNEL_BUILD" ]] || error "Headers do kernel não encontrados: $KERNEL_BUILD"
+    info "Kernel headers not found — trying to install..."
+    $IS_UBUNTU && apt-get install -y -qq "linux-headers-generic" 2>/dev/null || true
+    [[ -d "$KERNEL_BUILD" ]] || error "Kernel headers not found: $KERNEL_BUILD"
 fi
-ok "Headers: $KERNEL_BUILD"
+ok "Kernel headers: $KERNEL_BUILD"
 
-# Clonar/atualizar LKM
 if [[ -d "$LKM_SRC/.git" ]]; then
-    info "A atualizar LKM..."
+    info "Updating LKM repository..."
     git -C "$LKM_SRC" fetch -q origin
     git -C "$LKM_SRC" reset -q --hard origin/aes67-daemon
 else
-    info "A clonar ravenna-alsa-lkm..."
+    info "Cloning ravenna-alsa-lkm..."
     git clone -q --branch aes67-daemon --depth 1 \
         https://github.com/bondagit/ravenna-alsa-lkm.git "$LKM_SRC"
 fi
 ok "LKM source: $LKM_SRC"
 
-# Compilar
-info "A compilar MergingRavennaALSA.ko para kernel $KERNEL..."
+info "Compiling MergingRavennaALSA.ko for kernel $KERNEL..."
 cd "$LKM_SRC/driver"
 make -C "$KERNEL_BUILD" M="$PWD" clean 2>/dev/null || true
-if ! make -C "$KERNEL_BUILD" M="$PWD" modules 2>&1 | tee /tmp/lkm-build.log | tail -4; then
-    error "Compilação falhou. Ver: cat /tmp/lkm-build.log"
-fi
-[[ -f "$KO_FILE" ]] || error "MergingRavennaALSA.ko não encontrado após compilação"
-ok "MergingRavennaALSA.ko compilado"
+make -C "$KERNEL_BUILD" M="$PWD" modules 2>&1 | tee /tmp/lkm-build.log | tail -4
+[[ -f "$KO_FILE" ]] || error "Compilation failed. See: cat /tmp/lkm-build.log"
+ok "MergingRavennaALSA.ko compiled"
 
-# Instalar
 mkdir -p "$KO_DEST"
 cp "$KO_FILE" "$KO_DEST/"
 depmod -a
-ok "Módulo instalado em $KO_DEST"
+ok "Module installed to $KO_DEST"
 
-# Carregar agora
 rmmod MergingRavennaALSA 2>/dev/null || true
 modprobe MergingRavennaALSA
-lsmod | grep -q MergingRavennaALSA || error "Módulo não carregou"
-ok "Módulo carregado no kernel"
+lsmod | grep -q MergingRavennaALSA || error "Module failed to load"
+ok "Module loaded into kernel"
 
 echo "MergingRavennaALSA" > /etc/modules-load.d/aes67.conf
-ok "Configurado para arrancar no boot"
+ok "Module configured to load on boot"
 
-# Script de recompilação pós-upgrade do kernel
 cat > /usr/local/sbin/aes67-rebuild-lkm << REBUILDEOF
 #!/bin/bash
+# Recompile MergingRavennaALSA.ko after a kernel upgrade
 set -e; export PATH="/sbin:/usr/sbin:\$PATH"
 KERNEL=\$(uname -r)
-echo "[aes67] A recompilar para kernel \$KERNEL..."
+echo "[aes67] Recompiling for kernel \$KERNEL..."
 cd $LKM_SRC/driver
 make -C /lib/modules/\$KERNEL/build M="\$PWD" clean
 make -C /lib/modules/\$KERNEL/build M="\$PWD" modules
 cp MergingRavennaALSA.ko /lib/modules/\$KERNEL/kernel/sound/drivers/
 depmod -a
 systemctl restart aes67-lkm aes67-daemon
-echo "[aes67] OK"
+echo "[aes67] Done"
 REBUILDEOF
 chmod +x /usr/local/sbin/aes67-rebuild-lkm
-ok "Script de recompilação: /usr/local/sbin/aes67-rebuild-lkm"
+ok "Rebuild script: /usr/local/sbin/aes67-rebuild-lkm"
 
 # ── 3. aes67-linux-daemon ────────────────────────────────────────────────────
 section "aes67-linux-daemon"
 
 if [[ -d "$DAEMON_SRC/.git" ]]; then
-    info "A atualizar daemon..."; git -C "$DAEMON_SRC" pull -q --ff-only 2>/dev/null || true
+    info "Updating daemon..."; git -C "$DAEMON_SRC" pull -q --ff-only 2>/dev/null || true
 else
-    info "A clonar aes67-linux-daemon..."
+    info "Cloning aes67-linux-daemon..."
     git clone -q --depth 1 https://github.com/bondagit/aes67-linux-daemon.git "$DAEMON_SRC"
 fi
 ok "Daemon source: $DAEMON_SRC"
 
-# Symlink necessário para o cmake encontrar o LKM
+# cmake needs the LKM in 3rdparty/
 mkdir -p "$DAEMON_SRC/3rdparty"
 ln -sfn "$LKM_SRC" "$DAEMON_SRC/3rdparty/ravenna-alsa-lkm"
 
-info "A compilar daemon..."
+info "Compiling daemon..."
 cd "$DAEMON_SRC/daemon"
 rm -rf build && mkdir build && cd build
 
@@ -220,33 +194,32 @@ cmake .. \
     -DBoost_NO_BOOST_CMAKE=ON \
     -DRAVENNA_ALSA_LKM_DIR="$LKM_SRC" \
     -DCPP_HTTPLIB_DIR=/usr/local/include \
-    -G Ninja \
-    -Wno-dev \
-    2>&1 | grep -E "^(CMake Error|--|Error)" | head -15 || true
+    -G Ninja -Wno-dev \
+    2>&1 | grep -E "^(CMake Error|Error)" | head -10 || true
 
-[[ -f build.ninja ]] || error "cmake falhou — ver saída acima"
+[[ -f build.ninja ]] || error "cmake failed — check output above"
 
 ninja -j"$(nproc)" 2>&1 | tail -3
-[[ -f aes67-daemon ]] || error "Compilação falhou"
-ok "aes67-daemon compilado"
+[[ -f aes67-daemon ]] || error "Compilation failed — aes67-daemon not found"
+ok "aes67-daemon compiled"
 
 install -m 755 aes67-daemon /usr/local/bin/aes67daemon
-ok "Binário: /usr/local/bin/aes67daemon"
+ok "Binary installed: /usr/local/bin/aes67daemon"
 
 # ── 4. WebUI ──────────────────────────────────────────────────────────────────
 section "WebUI"
 
 cd "$DAEMON_SRC/webui"
-info "A compilar WebUI (npm + vite)..."
+info "Building WebUI (npm + vite)..."
 npm install --silent 2>/dev/null | tail -1 || true
 npm run build 2>&1 | tail -3
 
 WEBUI_DIST="$DAEMON_SRC/webui/dist"
-[[ -f "$WEBUI_DIST/index.html" ]] || error "Build WebUI falhou"
-ok "WebUI compilada: $WEBUI_DIST"
+[[ -f "$WEBUI_DIST/index.html" ]] || error "WebUI build failed"
+ok "WebUI built: $WEBUI_DIST"
 
-# ── 5. Configuração ───────────────────────────────────────────────────────────
-section "Configuração"
+# ── 5. Configuration ──────────────────────────────────────────────────────────
+section "Configuration"
 
 case $SAMPLE_RATE in
     44100) TIC=44 ;; 48000) TIC=48 ;; 96000) TIC=96 ;; *) TIC=48; SAMPLE_RATE=48000 ;;
@@ -282,27 +255,27 @@ cat > "$DAEMON_STATUS" << 'EOF'
 EOF
 
 cat > /etc/asound.conf << ASOUNDEOF
+# AES67 RAVENNA ALSA aliases
 pcm.aes67 {
     type plug
     slave { pcm "hw:RAVENNA"; rate ${SAMPLE_RATE}; channels 2; format S24_3LE }
 }
 ctl.aes67 { type hw; card RAVENNA }
 ASOUNDEOF
-ok "ALSA aliases: /etc/asound.conf"
+ok "ALSA aliases written to /etc/asound.conf"
 
-# ── 6. Servidor de áudio (PulseAudio / PipeWire) ─────────────────────────────
-section "Servidor de Áudio"
+# ── 6. Audio server (PulseAudio / PipeWire) ───────────────────────────────────
+section "Audio Server"
 
 if $IS_UBUNTU; then
-    # Ubuntu usa PipeWire + WirePlumber por default
-    # NÃO matar — configurar para ignorar o dispositivo RAVENNA
-    info "Ubuntu detetado — a configurar PipeWire para ignorar RAVENNA..."
+    # Ubuntu uses PipeWire + WirePlumber — do NOT remove it
+    # Configure WirePlumber to ignore hw:RAVENNA (daemon manages it directly)
+    info "Ubuntu detected — configuring WirePlumber to ignore RAVENNA..."
 
-    # WirePlumber rule: não capturar automaticamente hw:RAVENNA
     mkdir -p /etc/wireplumber/wireplumber.conf.d/
     cat > /etc/wireplumber/wireplumber.conf.d/99-aes67-ignore.conf << 'WPEOF'
-# Impede WirePlumber de capturar o dispositivo RAVENNA automaticamente.
-# O aes67daemon gere-o directamente via netlink.
+# Prevent WirePlumber from auto-capturing the RAVENNA device.
+# The aes67daemon manages it directly via netlink.
 monitor.alsa.rules = [
   {
     matches = [ { node.name = "~*RAVENNA*" } ]
@@ -314,42 +287,41 @@ monitor.alsa.rules = [
   }
 ]
 WPEOF
-    ok "WirePlumber configurado para não capturar RAVENNA"
+    ok "WirePlumber configured to ignore RAVENNA"
 
-    # PipeWire config base
     mkdir -p /etc/pipewire/pipewire.conf.d/
     cat > /etc/pipewire/pipewire.conf.d/99-aes67.conf << 'PWEOF'
 context.properties = {
     default.clock.rate = 48000
 }
 PWEOF
-    ok "PipeWire clock configurado para 48kHz"
+    ok "PipeWire default clock set to 48kHz"
 
-    # Aplicar a todos os utilizadores existentes
+    # Apply to existing users
     for u in $(getent passwd | awk -F: '$3>=1000 && $3<65534{print $1}'); do
         UHOME=$(getent passwd "$u" | cut -d: -f6)
         [[ -d "$UHOME" ]] || continue
-        # Copiar configs de wireplumber para home do utilizador se necessário
         mkdir -p "$UHOME/.config/wireplumber/wireplumber.conf.d/" 2>/dev/null || true
         cp /etc/wireplumber/wireplumber.conf.d/99-aes67-ignore.conf \
            "$UHOME/.config/wireplumber/wireplumber.conf.d/" 2>/dev/null || true
         chown -R "$u:" "$UHOME/.config/wireplumber/" 2>/dev/null || true
     done
-    ok "Configuração WirePlumber aplicada a utilizadores existentes"
+    ok "WirePlumber config applied to existing users"
 
 else
-    # Debian: desativar PulseAudio (se instalado)
-    if systemctl list-unit-files pulseaudio.service &>/dev/null; then
+    # Debian: disable PulseAudio if installed (conflicts with RAVENNA)
+    if systemctl list-unit-files pulseaudio.service &>/dev/null 2>&1; then
         systemctl --global disable pulseaudio.service pulseaudio.socket 2>/dev/null || true
         systemctl --global mask   pulseaudio.service pulseaudio.socket 2>/dev/null || true
-        ok "PulseAudio desativado"
+        ok "PulseAudio disabled (conflicts with RAVENNA)"
     fi
 fi
 
-# ── 7. RT Scheduler ──────────────────────────────────────────────────────────
-section "Real-Time"
+# ── 7. Real-Time Scheduler ────────────────────────────────────────────────────
+section "Real-Time Scheduler"
 
 cat > /etc/sysctl.d/99-aes67-rt.conf << 'EOF'
+# AES67 — allow real-time audio without throttling
 kernel.sched_rt_runtime_us  = -1
 net.core.rmem_max           = 16777216
 net.core.wmem_max           = 16777216
@@ -367,23 +339,17 @@ EOF
 REAL_USER="${SUDO_USER:-}"
 if [[ -n "$REAL_USER" && "$REAL_USER" != "root" ]]; then
     usermod -aG audio "$REAL_USER"
-    ok "Utilizador '$REAL_USER' → grupo 'audio'"
-fi
-
-# Ubuntu: adicionar ao grupo audio pode não ser suficiente
-# O rtkit-daemon gere prioridades RT no Ubuntu
-if $IS_UBUNTU && dpkg -s rtkit &>/dev/null 2>&1; then
-    ok "rtkit instalado — prioridades RT geridas automaticamente"
+    ok "User '$REAL_USER' added to group 'audio'"
 fi
 
 # ── 8. Avahi ──────────────────────────────────────────────────────────────────
-section "Avahi"
+section "Avahi (mDNS)"
 systemctl enable avahi-daemon -q 2>/dev/null || true
-systemctl start  avahi-daemon    2>/dev/null || warn "Avahi não iniciou"
-ok "Avahi ativo (mDNS)"
+systemctl start  avahi-daemon    2>/dev/null || warn "Avahi failed to start"
+ok "Avahi running"
 
-# ── 9. Systemd ────────────────────────────────────────────────────────────────
-section "Serviços systemd"
+# ── 9. Systemd services ───────────────────────────────────────────────────────
+section "Systemd Services"
 
 cat > /etc/systemd/system/aes67-lkm.service << 'EOF'
 [Unit]
@@ -428,14 +394,12 @@ SVEOF
 
 systemctl daemon-reload
 systemctl enable aes67-lkm aes67-daemon -q
-ok "Serviços instalados e ativados"
+ok "Services installed and enabled"
 
-# ── 10. Ubuntu: AppArmor (se ativo) ──────────────────────────────────────────
+# ── 10. Ubuntu: AppArmor ──────────────────────────────────────────────────────
 if $IS_UBUNTU && command -v aa-status &>/dev/null; then
     section "AppArmor"
-    # Criar perfil permissivo para o daemon
     cat > /etc/apparmor.d/usr.local.bin.aes67daemon << 'AAEOF'
-# AppArmor profile for aes67daemon
 /usr/local/bin/aes67daemon {
     #include <abstractions/base>
     #include <abstractions/nameservice>
@@ -452,66 +416,65 @@ if $IS_UBUNTU && command -v aa-status &>/dev/null; then
 }
 AAEOF
     apparmor_parser -r /etc/apparmor.d/usr.local.bin.aes67daemon 2>/dev/null || \
-        warn "AppArmor profile não carregado — funcionará em modo não confinado"
-    ok "AppArmor profile criado"
+        warn "AppArmor profile not loaded — daemon will run unconfined"
+    ok "AppArmor profile created"
 fi
 
-# ── 11. Arrancar ──────────────────────────────────────────────────────────────
-section "A Iniciar"
+# ── 11. Start services ────────────────────────────────────────────────────────
+section "Starting Services"
 
-systemctl start aes67-lkm    && ok "aes67-lkm iniciado"    || warn "aes67-lkm falhou"
+systemctl start aes67-lkm    && ok "aes67-lkm started"    || warn "aes67-lkm failed to start"
 sleep 1
-systemctl start aes67-daemon && ok "aes67-daemon iniciado" || {
-    warn "aes67-daemon falhou:"
+systemctl start aes67-daemon && ok "aes67-daemon started" || {
+    warn "aes67-daemon failed to start:"
     journalctl -u aes67-daemon -n 10 --no-pager
 }
 
-# ── 12. Verificação ───────────────────────────────────────────────────────────
-section "Verificação"
+# ── 12. Verification ──────────────────────────────────────────────────────────
+section "Verification"
 
 sleep 2; echo ""
 
 lsmod | grep -q MergingRavennaALSA && \
-    ok "MergingRavennaALSA.ko → carregado" || warn "Módulo não carregado"
+    ok "MergingRavennaALSA.ko → loaded" || warn "Module not loaded"
 
 aplay -l 2>/dev/null | grep -qi "RAVENNA" && {
-    ok "Dispositivo ALSA RAVENNA visível:"
+    ok "RAVENNA ALSA device visible:"
     aplay -l | grep -i RAVENNA | sed 's/^/    /'
-} || warn "RAVENNA não visível em ALSA ainda"
+} || warn "RAVENNA not yet visible in ALSA"
 
 systemctl is-active --quiet aes67-daemon && {
-    ok "aes67-daemon → ativo"
+    ok "aes67-daemon → running"
     HTTP=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/ 2>/dev/null || echo "000")
     [[ "$HTTP" == "200" ]] && ok "WebUI → HTTP $HTTP" || warn "WebUI → HTTP $HTTP"
-} || { warn "aes67-daemon → inativo"; journalctl -u aes67-daemon -n 15 --no-pager; }
+} || { warn "aes67-daemon → not running"; journalctl -u aes67-daemon -n 15 --no-pager; }
 
-# ── Resumo ───────────────────────────────────────────────────────────────────
+# ── Summary ───────────────────────────────────────────────────────────────────
 IP=$(ip route get 1 2>/dev/null | awk '{print $7; exit}' || echo "localhost")
 echo ""
 echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════${NC}"
-echo -e "${GREEN}${BOLD}  Instalação concluída! — $DISTRO $DISTRO_VER${NC}"
+echo -e "${GREEN}${BOLD}  Installation complete! — $DISTRO $DISTRO_VER${NC}"
 echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════${NC}"
 echo ""
-echo -e "  ${BOLD}WebUI:${NC}             http://${IP}:8080"
-echo -e "  ${BOLD}Dispositivo ALSA:${NC}  plughw:RAVENNA  (alias: aes67)"
-echo -e "  ${BOLD}Config:${NC}            $DAEMON_CFG"
+echo -e "  ${BOLD}Web UI:${NC}            http://${IP}:8080"
+echo -e "  ${BOLD}ALSA device:${NC}       plughw:RAVENNA  (alias: aes67)"
+echo -e "  ${BOLD}Config file:${NC}       $DAEMON_CFG"
 echo ""
-echo -e "  ${BOLD}Testar:${NC}"
-echo -e "    aplay  -D aes67 -r 48000 -f S24_3LE ficheiro.wav"
-echo -e "    arecord -D aes67 -r 48000 -f S24_3LE -c 2 -d 10 grav.wav"
+echo -e "  ${BOLD}Test audio:${NC}"
+echo -e "    aplay  -D aes67 -r 48000 -f S24_3LE file.wav"
+echo -e "    arecord -D aes67 -r 48000 -f S24_3LE -c 2 -d 10 recording.wav"
 echo ""
 if $IS_UBUNTU; then
-echo -e "  ${BOLD}Ubuntu — JACK com RAVENNA:${NC}"
-echo -e "    apt-get install -y jackd2 qjackctl"
+echo -e "  ${BOLD}JACK with RAVENNA:${NC}"
 echo -e "    jackd -d alsa -d hw:RAVENNA -r 48000 -p 48 -n 2"
 echo ""
 fi
 echo -e "  ${BOLD}Logs:${NC}              journalctl -f -u aes67-daemon"
-echo -e "  ${BOLD}Após upgrade kernel:${NC} sudo /usr/local/sbin/aes67-rebuild-lkm"
+echo -e "  ${BOLD}After kernel upgrade:${NC} sudo /usr/local/sbin/aes67-rebuild-lkm"
 echo ""
-echo -e "  ${AMBER}PTP clock 'unlocked' até haver PTP master na rede.${NC}"
+echo -e "  ${AMBER}PTP clock will show 'unlocked' until a PTP master is present on the network.${NC}"
 if $IS_UBUNTU; then
-echo -e "  ${AMBER}WirePlumber está configurado para ignorar hw:RAVENNA.${NC}"
-echo -e "  ${AMBER}Para rearrancar WirePlumber após login: systemctl --user restart wireplumber${NC}"
+echo -e "  ${AMBER}After login, restart WirePlumber if needed:${NC}"
+echo -e "  ${AMBER}  systemctl --user restart wireplumber${NC}"
 fi
 echo ""

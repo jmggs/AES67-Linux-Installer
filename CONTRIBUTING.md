@@ -1,47 +1,56 @@
-# Contribuir
+# Contributing
 
-Contribuições são bem-vindas — especialmente testes em hardware diferente.
+Contributions are welcome — especially test reports on different hardware.
 
-## Como contribuir
+## How to contribute
 
-1. Faz fork do repositório
-2. Cria um branch: `git checkout -b fix/descricao-do-problema`
-3. Faz as alterações e testa numa máquina real
-4. Abre um Pull Request com o output completo da instalação
+1. Fork the repository
+2. Create a branch: `git checkout -b fix/description-of-issue`
+3. Make your changes and test on real hardware (not a VM)
+4. Open a Pull Request with the full installation output
 
-## Reportar problemas
+## Reporting issues
 
-Abre uma Issue incluindo:
+Open an Issue and include:
 
-- Versão do Debian (`cat /etc/debian_version`)
-- Versão do kernel (`uname -r`)
-- Hardware (CPU, NIC)
-- Output completo do script de instalação
-- Output de `bash aes67-status.sh`
+- Debian/Ubuntu version (`cat /etc/os-release`)
+- Kernel version (`uname -r`)
+- Hardware (CPU, NIC model)
+- Full output of the install script
+- Output of `bash aes67-status.sh`
 
-## Testar noutras distros
+## Testing on other distributions
 
-O script foi testado em Debian 13 (Trixie). Pull Requests para:
+The script has been tested on Debian 13. Pull Requests for:
 
 - Debian 12 (Bookworm) — kernel 6.1.x
-- Ubuntu 24.04 LTS — kernel 6.8.x
 - Ubuntu 22.04 LTS — kernel 5.15.x
+- Raspberry Pi OS (Bookworm) — kernel 6.6.x
 
-são muito bem-vindos.
+are very welcome.
 
-## Estrutura do projeto
+## Project structure
 
 ```
-install-aes67-debian13.sh   Script principal de instalação
-uninstall.sh                Remoção limpa
-aes67-status.sh             Diagnóstico rápido
-README.md                   Documentação
+install-aes67.sh    Main install script (auto-detects distro)
+uninstall.sh        Clean removal
+aes67-status.sh     Quick diagnostic
+README.md           Documentation
+CONTRIBUTING.md     This file
+LICENSE             MIT license
 ```
 
-## Dependências externas (clonadas pelo script)
+## External dependencies (cloned by the script)
 
-| Repo | Branch | Função |
-|------|--------|--------|
-| [bondagit/ravenna-alsa-lkm](https://github.com/bondagit/ravenna-alsa-lkm) | `aes67-daemon` | Kernel module |
+| Repo | Branch/Tag | Purpose |
+|------|-----------|---------|
+| [bondagit/ravenna-alsa-lkm](https://github.com/bondagit/ravenna-alsa-lkm) | `aes67-daemon` | Kernel module with modern kernel patches |
 | [bondagit/aes67-linux-daemon](https://github.com/bondagit/aes67-linux-daemon) | `master` | Daemon + WebUI |
-| [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) | `v0.11.4` | HTTP library (header-only) |
+| [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) | `v0.11.4` | HTTP library (header-only, specific version required) |
+
+## Key known constraints
+
+- **cpp-httplib must be v0.11.4** — later versions removed `encode_url` which the daemon uses
+- **No DKMS** — the LKM is compiled directly; use `aes67-rebuild-lkm` after kernel upgrades
+- **No virtual machines** — the kernel module requires direct hardware access
+- **PTP master required** — the driver is PTP slave only; it needs a clock master on the network

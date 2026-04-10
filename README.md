@@ -1,166 +1,213 @@
-# AES67/RAVENNA Driver — Instalador Universal
+# AES67/RAVENNA Linux Installer
 
-Driver AES67 profissional para Linux, baseado no kernel module da Merging Technologies
-e no daemon open-source `aes67-linux-daemon` (bondagit).
+One-command installer for the Merging Technologies RAVENNA/AES67 audio driver on Linux.
+Sets up the `MergingRavennaALSA` kernel module and the `aes67-linux-daemon` (by bondagit),
+giving you a native ALSA audio device (`hw:RAVENNA`) that transmits and receives
+professional AES67 audio over Ethernet.
 
-## Distros suportadas
+## Supported distributions
 
-| Distro | Versão | Kernel | Status |
-|--------|--------|--------|--------|
-| Debian | 13 (Trixie) | 6.12.x | ✅ Testado |
-| Ubuntu | 24.04 LTS (Noble Numbat) | 6.8.x | ✅ Suportado |
-| Ubuntu | 26.04 LTS (Resolute Raccoon) | 7.0.x | ✅ Suportado |
+| Distro | Version | Kernel | Status |
+|--------|---------|--------|--------|
+| Debian | 13 (Trixie) | 6.12.x | ✅ Tested |
+| Ubuntu | 24.04 LTS (Noble Numbat) | 6.8.x | ✅ Supported |
+| Ubuntu | 26.04 LTS (Resolute Raccoon) | 7.0.x | ✅ Supported |
 
-## Instalação
+> **Bare metal only** — does not work inside virtual machines.
+
+## Quick start
 
 ```bash
-# Deteção automática da distro
 sudo bash install-aes67.sh
 
-# Especificar interface de rede e sample rate
+# Or specify network interface and sample rate:
 sudo bash install-aes67.sh --iface enp0s25 --rate 48000
 ```
 
----
-
-## Diferenças por distro
-
-### Debian 13
-- PulseAudio desativado (conflicto direto com RAVENNA)
-- Compilação direta do LKM sem DKMS
-
-### Ubuntu 24.04 / 26.04
-- PipeWire mantido — WirePlumber configurado para **ignorar** `hw:RAVENNA`
-- O daemon AES67 acede ao dispositivo diretamente via netlink (sem passar pelo PipeWire)
-- AppArmor profile criado automaticamente
-- JACK funciona ligando-se diretamente a `hw:RAVENNA` (bypass PipeWire)
-- rtkit gere as prioridades RT (não precisa de configuração manual)
+The script detects your distro automatically and handles all differences.
+Requires an internet connection (~5 minutes on a fast link).
 
 ---
 
-## Utilização
+## What gets installed
+
+| Component | Description |
+|-----------|-------------|
+| `MergingRavennaALSA.ko` | Kernel module — creates the `hw:RAVENNA` ALSA device |
+| `aes67daemon` | Userspace daemon — manages streams, PTP slave, SAP, mDNS |
+| WebUI (React) | Web interface at `http://<ip>:8080` |
+| systemd services | `aes67-lkm` + `aes67-daemon` — start automatically on boot |
+
+## Using the ALSA device
 
 ```bash
-# Verificar dispositivo ALSA
+# Check the device is visible
 aplay -l | grep RAVENNA
 
-# Enviar áudio para a rede AES67 (TX)
-aplay -D aes67 -r 48000 -f S24_3LE ficheiro.wav
-aplay -D plughw:RAVENNA -r 48000 -f S24_3LE -c 2 ficheiro.wav
+# Send audio to the AES67 network (TX)
+aplay -D aes67 -r 48000 -f S24_3LE file.wav
+aplay -D plughw:RAVENNA -r 48000 -f S24_3LE -c 2 file.wav
 
-# Receber áudio da rede AES67 (RX)
-arecord -D aes67 -r 48000 -f S24_3LE -c 2 -d 30 gravacao.wav
+# Receive audio from the AES67 network (RX)
+arecord -D aes67 -r 48000 -f S24_3LE -c 2 -d 30 recording.wav
 
-# JACK (todas as distros)
+# JACK
 jackd -d alsa -d hw:RAVENNA -r 48000 -p 48 -n 2
-
-# Ardour / DAW → selecionar "Merging RAVENNA" como dispositivo ALSA
 ```
 
-## Interface web
+## Web UI
 
-Acede a **http://\<ip-do-servidor\>:8080**
+Open **http://\<server-ip\>:8080** after the daemon starts.
 
-| Tab | Função |
-|-----|--------|
-| Config | Sample rate, PTP domain, interface |
-| PTP | Estado de sincronização (locked/unlocked) |
-| Sources | Streams TX (enviar para a rede) |
-| Sinks | Streams RX (receber da rede) |
-| Browser | Descoberta automática SAP/mDNS |
+| Tab | Description |
+|-----|-------------|
+| Config | Sample rate, PTP domain, network interface |
+| PTP | Clock sync status (`unlocked` → `locked`) |
+| Sources | TX streams — send audio to the network |
+| Sinks | RX streams — receive audio from the network |
+| Browser | Auto-discovered SAP/mDNS sources |
 
-## Gestão
+## Managing the service
 
 ```bash
-systemctl status  aes67-daemon       # estado
-systemctl restart aes67-daemon       # reiniciar
-journalctl -f -u  aes67-daemon       # logs
-bash aes67-status.sh                 # diagnóstico completo
+systemctl status  aes67-daemon       # check status
+systemctl restart aes67-daemon       # restart
+journalctl -f -u  aes67-daemon       # live logs
+bash aes67-status.sh                 # full diagnostic
 ```
 
-## Após upgrade do kernel
+## After a kernel upgrade
+
+The kernel module must be recompiled for the new kernel:
 
 ```bash
 sudo /usr/local/sbin/aes67-rebuild-lkm
 ```
 
-## Interoperabilidade com Dante
+---
 
-1. Dante Controller → Device View → **AES67 Config** → Enable AES67 Mode
-2. Dante Controller → Device View → Transmit tab → criar **AES67 multicast flow**
-3. WebUI daemon → tab **Browser** → stream Dante aparece automaticamente via SAP
-4. WebUI daemon → tab **Sinks** → **+** → selecionar o stream Dante
+## Dante interoperability
 
-**Requisitos Dante:**
-- Chipset Brooklyn II, Broadway ou HC com firmware ≥ 4.2.x
-- Dante Virtual Soundcard **não** suporta AES67
-- Sample rate fixo em **48 kHz** no modo AES67
+AES67 allows Linux ↔ Dante audio when AES67 mode is enabled on the Dante device.
 
-## PTP — Clock
+**Steps:**
+1. In Dante Controller → Device View → **AES67 Config** → Enable AES67 Mode
+2. In Dante Controller → Device View → Transmit tab → create an **AES67 multicast flow**
+3. In the daemon Web UI → **Browser** tab → the Dante stream appears automatically via SAP
+4. Web UI → **Sinks** tab → **+** → select the Dante stream → audio arrives on `plughw:RAVENNA`
 
-O driver é **PTP slave** — precisa de um master na rede:
-- Hardware: Merging Horus/Hapi/Anubis, Dante com AES67
-- Software (testes): `sudo ptp4l -i enp0s25 -m --masterOnly 1`
-- Verificar: WebUI → tab **PTP** → `locked`
+**Dante requirements:**
+- Brooklyn II, Broadway or HC chipset with firmware ≥ 4.2.x
+- Dante Virtual Soundcard **does not** support AES67
+- Sample rate is fixed at **48 kHz** in AES67 mode
 
-## Configuração — `/etc/aes67/daemon.conf`
+---
 
-| Parâmetro | Valor | Descrição |
-|-----------|-------|-----------|
-| `interface_name` | `enp0s25` | Interface Ethernet |
-| `sample_rate` | `48000` | Sample rate global |
-| `tic_frame_size_at_1fs` | `48` | 1ms @ 48kHz |
-| `ptp_domain` | `0` | Domínio PTP (0 = AES67 standard) |
-| `http_port` | `8080` | Porta da WebUI |
-| `playout_delay` | `0` | Delay extra RX (aumentar se glitches) |
+## PTP clock synchronisation
+
+The driver is a **PTP slave** — it requires a PTP master on the network.
+
+- **Hardware (recommended):** Merging Horus/Hapi/Anubis, Dante device with AES67 enabled
+- **Software (testing only):** `sudo ptp4l -i enp0s25 -m --masterOnly 1`
+- **Verify:** Web UI → PTP tab → status should change to `locked`
+
+---
+
+## Configuration — `/etc/aes67/daemon.conf`
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `interface_name` | auto-detected | Ethernet interface (e.g. `enp0s25`) |
+| `sample_rate` | `48000` | Global sample rate |
+| `tic_frame_size_at_1fs` | `48` | Packet size: 48 = 1ms @ 48kHz |
+| `ptp_domain` | `0` | PTP domain (0 = AES67 standard) |
+| `http_port` | `8080` | Web UI port |
+| `playout_delay` | `0` | RX playout delay in samples — increase if glitching |
+
+After editing, restart: `systemctl restart aes67-daemon`
+
+---
+
+## Distro-specific notes
+
+### Debian 13
+- PulseAudio is disabled (direct conflict with the RAVENNA ALSA device)
+
+### Ubuntu 24.04 / 26.04
+- PipeWire + WirePlumber remain active
+- WirePlumber is configured to **ignore** `hw:RAVENNA` — the daemon manages it directly via netlink
+- AppArmor profile is created automatically
+- After your first login, restart WirePlumber if needed: `systemctl --user restart wireplumber`
+
+---
 
 ## Troubleshooting
 
-### Dispositivo RAVENNA não aparece
+### RAVENNA device not visible in `aplay -l`
 ```bash
-lsmod | grep Merging          # módulo carregado?
-dmesg | grep -i ravenna       # erros do kernel?
-systemctl status aes67-daemon # daemon a correr?
+lsmod | grep Merging          # is the module loaded?
+dmesg | grep -i ravenna       # any kernel errors?
+systemctl status aes67-daemon # is the daemon running?
 ```
 
-### PTP unlocked
+### PTP stays `unlocked`
 ```bash
-# Verificar se há PTP master na rede
+# Check for PTP master traffic on the network
 tcpdump -i enp0s25 'port 319 or port 320' -c 5
-# Se não houver pacotes → sem master
-sudo ptp4l -i enp0s25 -m --masterOnly 1  # master de teste
+
+# If no packets — no PTP master present
+# Start a software master for testing:
+sudo ptp4l -i enp0s25 -m --masterOnly 1
 ```
 
-### Glitches de áudio
+### Audio glitches / xruns
 ```bash
-# Aumentar playout_delay em /etc/aes67/daemon.conf
-# 0 → 48 → 96 → 192 (amostras)
+# Increase playout_delay in /etc/aes67/daemon.conf
+# Try: 0 → 48 → 96 → 192 (samples)
 systemctl restart aes67-daemon
+
+# Disable CPU frequency scaling
+sudo cpupower frequency-set -g performance
 ```
 
-### Ubuntu: WirePlumber captura RAVENNA
+### Ubuntu: WirePlumber captures RAVENNA
 ```bash
 systemctl --user restart wireplumber
-# Verificar regra:
 cat /etc/wireplumber/wireplumber.conf.d/99-aes67-ignore.conf
 ```
 
-### Após upgrade do kernel
-```bash
-sudo /usr/local/sbin/aes67-rebuild-lkm
+---
+
+## Files installed
+
+```
+/usr/local/bin/aes67daemon
+/usr/local/sbin/aes67-rebuild-lkm
+/etc/aes67/daemon.conf
+/var/lib/aes67/status.json
+/etc/asound.conf
+/etc/systemd/system/aes67-lkm.service
+/etc/systemd/system/aes67-daemon.service
+/etc/modules-load.d/aes67.conf
+/etc/sysctl.d/99-aes67-rt.conf
+/lib/modules/<kernel>/kernel/sound/drivers/MergingRavennaALSA.ko
+/opt/aes67/ravenna-alsa-lkm/       (LKM source — needed for rebuild)
+/opt/aes67/aes67-linux-daemon/     (daemon source + compiled WebUI)
 ```
 
-## Licenças
+---
 
-| Componente | Licença |
-|------------|---------|
-| `install-aes67.sh` + scripts | MIT |
-| `MergingRavennaALSA.ko` | GNU GPL v2 (Merging Technologies) |
-| `aes67-linux-daemon` + WebUI | GNU GPL v2 (bondagit) |
+## Licenses
 
-## Referências
+| Component | License |
+|-----------|---------|
+| `install-aes67.sh`, `uninstall.sh`, `aes67-status.sh` | MIT |
+| `MergingRavennaALSA.ko` | GNU GPL v2 — Merging Technologies |
+| `aes67-linux-daemon` + WebUI | GNU GPL v2 — bondagit |
 
-- [bondagit/aes67-linux-daemon](https://github.com/bondagit/aes67-linux-daemon)
-- [bondagit/ravenna-alsa-lkm](https://github.com/bondagit/ravenna-alsa-lkm)
-- [Merging ALSA RAVENNA/AES67 Driver](https://www.merging.com/products/alsa_ravenna_aes67_driver)
-- [AES67 Standard](https://www.aes.org/publications/standards/search.cfm?docID=96)
+## Credits
+
+- [bondagit/aes67-linux-daemon](https://github.com/bondagit/aes67-linux-daemon) — daemon and WebUI
+- [bondagit/ravenna-alsa-lkm](https://github.com/bondagit/ravenna-alsa-lkm) — patched kernel module
+- [Merging Technologies](https://www.merging.com/products/alsa_ravenna_aes67_driver) — original RAVENNA ALSA driver
+- [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) — HTTP library
